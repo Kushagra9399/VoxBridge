@@ -1,0 +1,5 @@
+numpy
+soundcard
+psutil
+python-dotenv
+webrtcvad-wheels
