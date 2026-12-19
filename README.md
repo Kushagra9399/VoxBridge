@@ -729,6 +729,8 @@ Acceptance criteria:
 
 **Objective:** Convert captured speech into text.
 
+Current implementation on `feature/streaming-audio-foundation`: a direct Deepgram Nova-3 multilingual WebSocket client, live Linux loopback runner, transcript event normalization, and deterministic provider tests. Requires a user-supplied Deepgram API key and a live integration test.
+
 Tasks:
 - Integrate Deepgram streaming ASR.
 - Send audio incrementally.
@@ -1018,7 +1020,7 @@ Windows WASAPI support
 | Offline audio segmentation | Implemented; manual WAV test passed |
 | Streaming VAD segmenter | Implemented; automated tests added |
 | Live streaming capture test | Added; awaiting local run |
-| Cloud ASR | Planned |
+| Deepgram streaming ASR client | Implemented; unit tests added, live API test pending |
 | Translation | Planned |
 | Speaker management | Planned |
 | Voice synthesis | Planned |
@@ -1028,7 +1030,7 @@ Windows WASAPI support
 | Desktop UI | Planned |
 | Windows support | Future phase |
 
-The current milestone is the Linux audio foundation. Desktop loopback capture and offline VAD have been manually validated. Streaming VAD and a live-capture integration test are now available on the feature branch; run the test locally before treating live streaming as verified. Cloud ASR, translation, TTS, and translated playback are not implemented yet.
+The current milestone is the Linux audio foundation. Desktop loopback capture and offline VAD have been manually validated. Streaming VAD and a live-capture integration test are now available on the feature branch; run the test locally before treating live streaming as verified. Deepgram streaming ASR code and local unit tests have been added, but a live authenticated API test is still pending. Translation, TTS, and translated playback are not implemented yet.
 
 ---
 
@@ -1049,3 +1051,35 @@ The long-term direction includes:
 - A modular architecture that allows AI providers to be replaced without rewriting the application.
 
 **Core principle:** Keep local processing lightweight, use specialized cloud AI services, preserve speaker identity where authorized and technically feasible, and synchronize translated speech with the original media timeline.
+
+
+### Test live Deepgram transcription
+
+Install the updated dependencies and copy the example environment file:
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Add your own key to `.env` as `DEEPGRAM_API_KEY=...`. Do not commit `.env`.
+
+Run deterministic tests without an API key:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Run a one-minute live transcription session:
+
+```bash
+python run_live_asr.py --device-index 0 --duration 60
+```
+
+For Hindi/English language hints, use the multilingual model's hint parameters:
+
+```bash
+python run_live_asr.py --device-index 0 --duration 60 --language-hint hi --language-hint en
+```
+
+The client streams 16 kHz mono signed PCM16 audio continuously, displays interim and final chunks, and combines final chunks until Deepgram signals an utterance boundary. Provider behavior and supported language hints are subject to Deepgram's current API documentation.
