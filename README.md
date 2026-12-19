@@ -711,11 +711,12 @@ Tasks:
 - Identify monitor sources.
 - Select an output monitor.
 - Capture PCM audio.
-- Implement VAD.
-- Implement speech segmentation.
-- Attach timestamps.
-- Record a short WAV file for verification.
-- Monitor RAM and CPU usage.
+- Implement WebRTC VAD with valid 10/20/30 ms frames.
+- Implement offline and streaming speech segmentation.
+- Attach sample-based timestamps to streaming segments.
+- Capture desktop audio in bounded 100 ms blocks.
+- Save emitted live speech segments as WAV for verification.
+- Monitor RAM usage during capture.
 
 Acceptance criteria:
 - Stable 10-minute desktop audio capture.
@@ -1013,9 +1014,10 @@ Windows WASAPI support
 | Feature | Status |
 |---|---|
 | Product architecture | Planned |
-| Linux audio capture | To implement |
-| Audio segmentation | To implement |
-| WebRTC VAD | Planned |
+| Linux audio capture | Implemented; manual device test passed |
+| Offline audio segmentation | Implemented; manual WAV test passed |
+| Streaming VAD segmenter | Implemented; automated tests added |
+| Live streaming capture test | Added; awaiting local run |
 | Cloud ASR | Planned |
 | Translation | Planned |
 | Speaker management | Planned |
@@ -1026,7 +1028,7 @@ Windows WASAPI support
 | Desktop UI | Planned |
 | Windows support | Future phase |
 
-The first milestone is not a complete translation application. It is a reliable Linux audio foundation that can capture desktop audio, detect speech, segment it, and measure resource usage.
+The current milestone is the Linux audio foundation. Desktop loopback capture and offline VAD have been manually validated. Streaming VAD and a live-capture integration test are now available on the feature branch; run the test locally before treating live streaming as verified. Cloud ASR, translation, TTS, and translated playback are not implemented yet.
 
 ---
 
