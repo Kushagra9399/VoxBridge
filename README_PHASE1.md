@@ -1,44 +1,20 @@
-# VoxBridge — Phase 1 Linux Audio Foundation
+# VoxBridge — Linux Audio Foundation
 
-This milestone implements **desktop-output monitor discovery and WAV capture**.
-It does not yet implement VAD, transcription, translation, TTS, or playback.
+This milestone provides Linux desktop-output capture, offline VAD, and an incremental streaming VAD segmenter. It does not yet perform cloud transcription, translation, TTS, or translated playback.
 
-## 1. What this milestone does
+## Implemented
 
-- Enumerates Linux loopback/monitor audio sources through SoundCard.
-- Lets you choose a monitor source by its displayed index.
-- Captures desktop output as floating-point PCM.
-- Writes a standard mono/stereo PCM16 WAV file.
-- Reports process RAM while recording.
-- Uses a platform-independent `AudioSource` interface so a Windows WASAPI
-  implementation can be added later without changing the pipeline.
+- Enumerate desktop-output monitor sources through SoundCard.
+- Capture desktop audio as PCM.
+- Detect speech using WebRTC VAD.
+- Split arbitrary capture blocks into valid 10/20/30 ms VAD frames.
+- Preserve a short pre-roll and configurable trailing silence.
+- Emit segments with sample-based start/end positions and sample rate.
+- Bound continuous segment length to avoid unbounded memory growth.
+- Save live emitted segments as PCM16 WAV files.
+- Measure process RAM during live capture.
 
-## 2. Linux audio requirements
-
-SoundCard uses the PulseAudio interface on Linux. On PipeWire systems, the
-`pipewire-pulse` compatibility service should normally provide that interface.
-
-Check the server:
-
-```bash
-pactl info
-```
-
-List sources:
-
-```bash
-pactl list short sources
-```
-
-A desktop-output monitor source often has a name containing `.monitor` or
-`Monitor of ...`. The application enumerates these instead of hardcoding a
-source name.
-
-If `pactl` is missing, install the PulseAudio client utilities using your
-distribution's package manager. Do not install or replace your audio server
-without first checking the current desktop audio setup.
-
-## 3. Create the environment
+## Linux setup
 
 ```bash
 python3.11 -m venv .venv
@@ -47,122 +23,68 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## 4. Discover monitor sources
-
-```bash
-python main.py list-devices
-```
-
-Example output (names vary by machine):
-
-```text
-Available desktop-audio monitor sources:
-[0] Monitor of Built-in Audio Analog Stereo (id=...)
-```
-
-Choose the index corresponding to the desktop output you want to capture.
-This should be a monitor source, not a physical microphone.
-
-## 5. Record desktop audio
-
-Play audio in a browser or media player, then run:
-
-```bash
-python main.py record --device-index 0 --duration 30
-```
-
-Specify another output path:
-
-```bash
-python main.py record \
-  --device-index 0 \
-  --duration 60 \
-  --output recordings/test_60s.wav
-```
-
-The default format is 16 kHz mono PCM16. To test stereo at 48 kHz:
-
-```bash
-python main.py record \
-  --device-index 0 \
-  --duration 30 \
-  --sample-rate 48000 \
-  --channels 2 \
-  --output recordings/stereo_48k.wav
-```
-
-Stop early with Ctrl+C.
-
-## 6. Verify the recording
-
-If `ffplay` is installed:
-
-```bash
-ffplay recordings/desktop_capture.wav
-```
-
-Or inspect its metadata:
-
-```bash
-ffprobe recordings/desktop_capture.wav
-```
-
-Listen for the actual desktop output. If the WAV contains microphone sound or silence,
-you likely selected the wrong source.
-
-## 7. Common problems
-
-### No monitor sources found
-
-Run:
-
-```bash
-pactl list short sources
-```
-
-Check that a monitor source exists and that `pipewire-pulse` or PulseAudio is running.
-Some systems expose monitor devices differently. If your setup does not expose one,
-we will add a PipeWire-native capture backend rather than guessing a device.
-
-### Permission or connection errors
-
-Confirm that the current user session can access the audio server:
+Check the audio server and list monitor sources:
 
 ```bash
 pactl info
+pactl list short sources
+python main.py list-devices
 ```
 
-Run the application as your normal desktop user. Avoid running it with `sudo`,
-because that can disconnect it from the user's audio session.
+Choose the monitor source associated with the desktop output that is playing audio, not a physical microphone.
 
-### WAV is silent
+## Run the live streaming VAD test
 
-- Confirm that audio is playing during capture.
-- Select the monitor belonging to the active output device.
-- Check desktop volume and mute state.
-- Try another monitor source from the device list.
+Start the test, then play speech through the selected desktop output:
 
-### Capture is choppy
+```bash
+python test_streaming_capture.py --device-index 0 --duration 60
+```
 
-First test at 48 kHz with a 100 ms block. We will measure capture stability before
-changing block sizes or introducing more complex audio backends.
+Optional capture settings:
 
-## 8. Current limitations
+```bash
+python test_streaming_capture.py --device-index 0 --sample-rate 48000 --channels 2 --block-ms 100 --duration 60
+```
 
-- This milestone captures one selected desktop output.
-- It does not yet capture microphone input or mix multiple sources.
-- It does not mute or duck the original audio.
-- It does not yet perform speech detection.
-- It does not yet synchronize translated speech.
-- Device enumeration and capture behavior depend on the Linux audio backend.
+The test writes completed segments to recordings/streaming_segments/ while capture is still running. It prints source-timeline timestamps, segment duration, and current RAM. Stop early with Ctrl+C; an active segment is flushed before exit.
 
-## 9. Next milestone
+Listen to generated clips:
 
-After confirming a clean recording, the next implementation step is:
+```bash
+for file in recordings/streaming_segments/*.wav; do
+  ffplay -nodisp -autoexit "$file"
+done
+```
 
-1. Add WebRTC VAD.
-2. Convert capture blocks into valid 10/20/30 ms VAD frames.
-3. Add pre-roll and trailing-silence handling.
-4. Emit timestamped speech segments.
-5. Save detected speech segments separately for inspection.
-6. Run a 10-minute stability and memory test.
+No API key or cloud service is required.
+
+## Run deterministic unit tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests use a deterministic fake VAD to check framing, timestamps, silence trimming, flush behavior, and invalid frame configuration. They do not require desktop audio.
+
+## Existing offline tests
+
+```bash
+python test_vad.py
+python main.py record --device-index 0 --duration 30
+```
+
+## Current limitations
+
+- Linux monitor capture only; Windows WASAPI support is a later adapter.
+- One selected desktop output is captured at a time.
+- Original desktop audio is not muted or ducked.
+- The maximum segment length is a safety cap; continuous speech beyond it is split into consecutive chunks.
+- An incomplete final VAD frame is discarded on shutdown.
+- Live capture still needs to be manually validated on the target PipeWire/PulseAudio setup.
+- ASR, translation, voice profiles, TTS, playback mixing, and synchronization are not integrated yet.
+- Generic loopback capture sees only audio already rendered; it cannot provide future audio for predictive dubbing.
+
+## Next milestone
+
+After the streaming capture and unit tests pass locally, add a streaming ASR provider behind an interface. Keep credentials in a local .env file and never commit them. Translation should follow once transcript streaming is reliable.
