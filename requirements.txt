@@ -3,3 +3,4 @@ soundcard
 psutil
 python-dotenv
 webrtcvad-wheels
+websockets>=12,<14
