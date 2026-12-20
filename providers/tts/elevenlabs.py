@@ -7,18 +7,10 @@ Streaming playback and speaker-specific voice resolution are separate phases.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
 
 import httpx
 
-
-@dataclass(frozen=True)
-class GeneratedSpeech:
-    audio: bytes
-    content_type: str
-    voice_id: str
-    model_id: str
-    generation_latency_ms: int
+from providers.tts.models import GeneratedSpeech
 
 
 class ElevenLabsTTS:
