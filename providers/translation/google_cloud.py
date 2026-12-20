@@ -113,8 +113,7 @@ class GoogleCloudTranslator:
             try:
                 response = await self._client.post(
                     self.ENDPOINT,
-                    params=params,
-                    data=payload,
+                    params={**params, **payload},
                 )
                 if response.status_code in (429, 500, 502, 503, 504):
                     response.raise_for_status()
