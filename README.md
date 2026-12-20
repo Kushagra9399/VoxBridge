@@ -260,8 +260,8 @@ The initial technology stack prioritizes low resource consumption, modularity, a
 | Audio processing | NumPy | PCM processing |
 | Voice detection | WebRTC VAD | Lightweight speech detection |
 | Speech recognition | Deepgram Nova-3 Multilingual | Cloud speech-to-text |
-| Translation | Google Cloud Translation NMT | Dedicated translation |
-| Voice synthesis | ElevenLabs | Speaker-specific speech generation |
+| Translation | Groq text model (default), Google Cloud Translation (optional) | Translate finalized ASR text |
+| Voice synthesis | ElevenLabs Flash TTS (initial integration) | Generate audio from translated text |
 | Media decoding | FFmpeg | Prerecorded media processing |
 | Networking | HTTPX / WebSockets | Cloud communication |
 | Concurrency | asyncio + threads | Non-blocking processing |
@@ -762,25 +762,28 @@ Acceptance criteria:
 - No duplicate requests for the same finalized segment.
 - Correct association between source and translated segments.
 
-### Phase 4 — Speaker and Voice Preservation
+### Phase 4 — Text-to-Speech Foundation (current)
 
-**Objective:** Generate translated speech using speaker-specific voice profiles.
+**Objective:** Convert translated text into playable audio using an explicitly configured ElevenLabs voice.
 
-Tasks:
-- Integrate speaker identification information.
-- Implement session-level speaker mapping.
-- Add authorized voice enrollment.
-- Integrate ElevenLabs TTS.
-- Reuse voice identifiers.
-- Handle streaming TTS.
-- Normalize generated audio.
-- Add fallback voices.
+Implemented on `feature/elevenlabs-tts`:
+- Async HTTPX client for ElevenLabs text-to-speech.
+- Configurable voice ID, model ID and output format.
+- MP3 response bytes plus generation latency metadata.
+- Input validation and readable provider errors.
+- A smoke-test runner that saves generated audio locally.
+- Mocked provider tests that do not consume API credits.
+
+Not implemented yet:
+- Automatic speaker diarization and speaker-to-voice mapping.
+- Voice enrollment or cloning workflows.
+- Streaming TTS playback, audio decoding/mixing and synchronization.
 
 Acceptance criteria:
-- Correct speaker-to-voice mapping in controlled tests.
-- No unintended speaker swaps.
-- Measured voice similarity and pronunciation quality.
-- Measured TTS latency and cost.
+- Mocked tests pass.
+- A live API request generates a valid audio file.
+- The generated file plays correctly on the development machine.
+- TTS latency and usage are recorded for a known text sample.
 
 ### Phase 5 — Predictive Dubbing
 
@@ -1021,16 +1024,16 @@ Windows WASAPI support
 | Streaming VAD segmenter | Implemented; automated tests added |
 | Live streaming capture test | Added; awaiting local run |
 | Deepgram streaming ASR client | Implemented; unit tests added, live API test pending |
-| Translation | Groq default; Google Cloud Translation optional; local live test pending |
-| Speaker management | Planned |
-| Voice synthesis | Planned |
+| Translation | Implemented; local live Hindi-to-English text translation manually verified |
+| ElevenLabs TTS client | Implemented on `feature/elevenlabs-tts`; live API test pending |\n| Speaker management / voice mapping | Planned |
+| Voice synthesis | Basic text-to-audio provider implemented; live validation pending |
 | Predictive dubbing | Planned |
 | Live desktop translation | Planned |
 | Playback synchronization | Planned |
 | Desktop UI | Planned |
 | Windows support | Future phase |
 
-The current milestone is the Linux audio foundation. Desktop loopback capture and offline VAD have been manually validated. Streaming VAD and a live-capture integration test are now available on the feature branch; run the test locally before treating live streaming as verified. Deepgram streaming ASR code and local unit tests have been added, but a live authenticated API test is still pending. Groq text translation is the default provider and Google Cloud Translation is an optional environment-configured backend; live end-to-end testing with the user's API keys is pending. TTS and translated audio playback are not implemented yet.
+The audio foundation, streaming VAD, Deepgram streaming ASR and Groq text translation have been exercised locally; the user has confirmed a live Hindi-to-English translation run. The TTS provider client and mocked tests are now added on `feature/elevenlabs-tts`, but the ElevenLabs authenticated API call and generated audio playback still require local validation. TTS output is currently generated as an MP3 file; it is not yet wired into the live translation runner or desktop playback.
 
 ---
 
@@ -1115,3 +1118,39 @@ python run_live_translation.py --device-index 0 --duration 60 --language-hint hi
 ```
 
 To use Google instead, set `TRANSLATION_PROVIDER=google` and provide `GOOGLE_TRANSLATE_API_KEY`. The runner translates finalized ASR utterances and prints text; it does not yet generate or play translated speech.
+
+
+### Phase 4 — ElevenLabs TTS smoke test
+
+The initial TTS milestone converts a text string into an MP3 file using a configured ElevenLabs voice. It deliberately tests speech generation separately from the live capture/translation loop; audio playback, streaming, speaker diarization, and voice-profile resolution are subsequent tasks.
+
+Add these values to your local `.env` (never commit the file):
+
+```env
+ELEVENLABS_API_KEY=your_elevenlabs_api_key
+ELEVENLABS_VOICE_ID=your_authorized_voice_id
+ELEVENLABS_MODEL=eleven_flash_v2_5
+ELEVENLABS_OUTPUT_FORMAT=mp3_44100_128
+```
+
+Generate a short test clip:
+
+```bash
+python run_tts_test.py --text "Hello. This is a VoxBridge speech synthesis test."
+```
+
+The output is saved to `recordings/tts_test.mp3`. Play it with:
+
+```bash
+ffplay -autoexit recordings/tts_test.mp3
+```
+
+Run the mocked TTS tests (no ElevenLabs API key or credits required):
+
+```bash
+python -m unittest tests.test_elevenlabs_tts -v
+```
+
+The initial provider uses the ElevenLabs `POST /v1/text-to-speech/{voice_id}` endpoint and returns encoded audio bytes plus request latency. The default Flash model and output format are configurable. See the [ElevenLabs text-to-speech API reference](https://elevenlabs.io/docs/api-reference/text-to-speech/convert/).
+
+**Important:** This milestone uses one manually configured voice ID. It does not clone the source speaker automatically. Voice cloning/enrollment must use a voice the user owns or is authorized to use. The later speaker-management phase will map recognized speaker IDs to approved voice IDs.
