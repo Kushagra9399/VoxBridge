@@ -261,7 +261,7 @@ The initial technology stack prioritizes low resource consumption, modularity, a
 | Voice detection | WebRTC VAD | Lightweight speech detection |
 | Speech recognition | Deepgram Nova-3 Multilingual | Cloud speech-to-text |
 | Translation | Groq text model (default), Google Cloud Translation (optional) | Translate finalized ASR text |
-| Voice synthesis | ElevenLabs Flash TTS (initial integration) | Generate audio from translated text |
+| Voice synthesis | Cartesia Sonic 3.6 (current), ElevenLabs (optional) | Generate audio from translated text |
 | Media decoding | FFmpeg | Prerecorded media processing |
 | Networking | HTTPX / WebSockets | Cloud communication |
 | Concurrency | asyncio + threads | Non-blocking processing |
@@ -764,15 +764,16 @@ Acceptance criteria:
 
 ### Phase 4 — Text-to-Speech Foundation (current)
 
-**Objective:** Convert translated text into playable audio using an explicitly configured ElevenLabs voice.
+**Objective:** Convert translated text into playable audio using a configured Cartesia Sonic voice.
 
-Implemented on `feature/elevenlabs-tts`:
-- Async HTTPX client for ElevenLabs text-to-speech.
-- Configurable voice ID, model ID and output format.
+Implemented on `feature/cartesia-tts`:
+- Async HTTPX client for Cartesia's `/tts/bytes` endpoint.
+- Configurable voice ID, model, language and MP3 output format.
+- Shared `GeneratedSpeech` result model across Cartesia and ElevenLabs.
 - MP3 response bytes plus generation latency metadata.
 - Input validation and readable provider errors.
-- A smoke-test runner that saves generated audio locally.
-- Mocked provider tests that do not consume API credits.
+- A smoke-test runner and mocked provider tests that do not consume API credits.
+- ElevenLabs remains available as an optional alternative.
 
 Not implemented yet:
 - Automatic speaker diarization and speaker-to-voice mapping.
@@ -1025,7 +1026,8 @@ Windows WASAPI support
 | Live streaming capture test | Added; awaiting local run |
 | Deepgram streaming ASR client | Implemented; unit tests added, live API test pending |
 | Translation | Implemented; local live Hindi-to-English text translation manually verified |
-| ElevenLabs TTS client | Implemented on `feature/elevenlabs-tts`; live API test pending |\n| Speaker management / voice mapping | Planned |
+| Cartesia TTS client | Implemented on `feature/cartesia-tts`; mocked tests added, live API test pending |
+| ElevenLabs TTS client | Retained as an optional provider on `feature/cartesia-tts`; live API test pending |\n| Speaker management / voice mapping | Planned |
 | Voice synthesis | Basic text-to-audio provider implemented; live validation pending |
 | Predictive dubbing | Planned |
 | Live desktop translation | Planned |
@@ -1033,7 +1035,7 @@ Windows WASAPI support
 | Desktop UI | Planned |
 | Windows support | Future phase |
 
-The audio foundation, streaming VAD, Deepgram streaming ASR and Groq text translation have been exercised locally; the user has confirmed a live Hindi-to-English translation run. The TTS provider client and mocked tests are now added on `feature/elevenlabs-tts`, but the ElevenLabs authenticated API call and generated audio playback still require local validation. TTS output is currently generated as an MP3 file; it is not yet wired into the live translation runner or desktop playback.
+The audio foundation, streaming VAD, Deepgram streaming ASR and Groq text translation have been exercised locally; the user has confirmed a live Hindi-to-English translation run. The Cartesia provider client and mocked tests are added on `feature/cartesia-tts`; the authenticated Cartesia API call and generated audio playback still require local validation. TTS output is currently generated as an MP3 file; it is not yet wired into the live translation runner or desktop playback.
 
 ---
 
