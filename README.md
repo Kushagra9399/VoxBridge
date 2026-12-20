@@ -1021,7 +1021,7 @@ Windows WASAPI support
 | Streaming VAD segmenter | Implemented; automated tests added |
 | Live streaming capture test | Added; awaiting local run |
 | Deepgram streaming ASR client | Implemented; unit tests added, live API test pending |
-| Translation | Planned |
+| Google Cloud Translation | Implemented on `feature/google-translation-pipeline`; local live test pending |
 | Speaker management | Planned |
 | Voice synthesis | Planned |
 | Predictive dubbing | Planned |
@@ -1030,7 +1030,7 @@ Windows WASAPI support
 | Desktop UI | Planned |
 | Windows support | Future phase |
 
-The current milestone is the Linux audio foundation. Desktop loopback capture and offline VAD have been manually validated. Streaming VAD and a live-capture integration test are now available on the feature branch; run the test locally before treating live streaming as verified. Deepgram streaming ASR code and local unit tests have been added, but a live authenticated API test is still pending. Translation, TTS, and translated playback are not implemented yet.
+The current milestone is the Linux audio foundation. Desktop loopback capture and offline VAD have been manually validated. Streaming VAD and a live-capture integration test are now available on the feature branch; run the test locally before treating live streaming as verified. Deepgram streaming ASR code and local unit tests have been added, but a live authenticated API test is still pending. Google Cloud Translation text integration is implemented on `feature/google-translation-pipeline`; live end-to-end testing with the user's API keys is pending. TTS and translated audio playback are not implemented yet.
 
 ---
 
