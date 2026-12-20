@@ -1148,7 +1148,7 @@ ffplay -autoexit recordings/tts_test.mp3
 Run the mocked TTS tests (no ElevenLabs API key or credits required):
 
 ```bash
-python -m unittest tests.test_elevenlabs_tts -v
+python -m unittest discover -s tests -p 'test_elevenlabs_tts.py' -v
 ```
 
 The initial provider uses the ElevenLabs `POST /v1/text-to-speech/{voice_id}` endpoint and returns encoded audio bytes plus request latency. The default Flash model and output format are configurable. See the [ElevenLabs text-to-speech API reference](https://elevenlabs.io/docs/api-reference/text-to-speech/convert/).
