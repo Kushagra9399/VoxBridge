@@ -57,7 +57,7 @@ class GoogleCloudTranslatorTests(unittest.IsolatedAsyncioTestCase):
         captured = {}
 
         def handler(request):
-            captured["body"] = request.content.decode()
+            captured["url"] = str(request.url)
             return httpx.Response(
                 200,
                 json={"data": {"translations": [{"translatedText": "Hello"}]}},
@@ -67,7 +67,7 @@ class GoogleCloudTranslatorTests(unittest.IsolatedAsyncioTestCase):
         translator = GoogleCloudTranslator("test-key", client=client)
         try:
             await translator.translate("नमस्ते", source_language="hi")
-            self.assertIn("source=hi", captured["body"])
+            self.assertIn("source=hi", captured["url"])
         finally:
             await translator.close()
             await client.aclose()
