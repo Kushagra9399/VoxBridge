@@ -1083,3 +1083,39 @@ python run_live_asr.py --device-index 0 --duration 60 --language-hint hi --langu
 ```
 
 The client streams 16 kHz mono signed PCM16 audio continuously, displays interim and final chunks, and combines final chunks until Deepgram signals an utterance boundary. Provider behavior and supported language hints are subject to Deepgram's current API documentation.
+
+
+### Phase 3 — Live text translation (implemented on `feature/google-translation-pipeline`)
+
+The translation provider uses the Google Cloud Translation Basic v2 REST endpoint with the standard NMT model. It supports automatic source-language detection, an in-memory bounded LRU cache, and retries for transient network/server/rate-limit errors.
+
+#### Configure Google Cloud Translation
+
+1. Create or select a Google Cloud project.
+2. Enable the Cloud Translation API and configure billing/quota.
+3. Create an API key restricted to the Translation API (and restrict it by application/IP where practical).
+4. Add both keys to your local `.env` file:
+
+```env
+DEEPGRAM_API_KEY=your_deepgram_key
+GOOGLE_TRANSLATE_API_KEY=your_google_translation_key
+```
+
+Cloud Translation is a paid API; check current pricing and quotas before sustained use. The Basic v2 API supports API-key authentication and automatic source-language detection when `source` is omitted. See the [Google REST method reference](https://docs.cloud.google.com/translate/docs/reference/rest/v2/translate) and [setup guide](https://docs.cloud.google.com/translate/docs/translate-text).
+
+#### Run live Hindi-to-English text translation
+
+```bash
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+python run_live_translation.py --device-index 0 --duration 60 --language-hint hi
+```
+
+Optional explicit source language:
+
+```bash
+python run_live_translation.py --device-index 0 --duration 60 --source-language hi --language-hint hi
+```
+
+The runner streams desktop audio to Deepgram, waits for each finalized utterance, and then translates it into English. It prints both source text and translated text. It does **not** yet generate or play translated speech; TTS and audio playback are subsequent phases.
+
