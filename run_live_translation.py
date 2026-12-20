@@ -1,9 +1,7 @@
-"""Live Hindi/English desktop transcription followed by text translation.
+"""Live desktop speech recognition followed by configurable text translation.
 
-Set DEEPGRAM_API_KEY and GOOGLE_TRANSLATE_API_KEY in .env, then run:
-    python run_live_translation.py --device-index 0 --duration 60
-
-This prints translated text only. TTS and translated audio playback are a later phase.
+Default provider: Groq. Set TRANSLATION_PROVIDER=google to use Google Cloud
+Translation instead. TTS and translated audio playback are a later phase.
 """
 
 from __future__ import annotations
@@ -20,7 +18,6 @@ from dotenv import load_dotenv
 
 from audio.linux_capture import LinuxMonitorSource, list_loopback_devices
 from providers.asr.deepgram_stream import DeepgramStreamingASR, TranscriptEvent
-from providers.translation.google_cloud import GoogleCloudTranslator
 
 
 async def captured_audio(
@@ -34,27 +31,53 @@ async def captured_audio(
         yield block
 
 
+def create_translator(target_language: str):
+    """Create the selected translation backend from environment configuration."""
+    provider = os.getenv("TRANSLATION_PROVIDER", "groq").strip().lower()
+
+    if provider == "groq":
+        from providers.translation.groq import GroqTranslator
+
+        return GroqTranslator(
+            api_key=os.getenv("GROQ_API_KEY", ""),
+            model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+            target_language=target_language,
+        )
+    if provider in {"google", "google_cloud", "google-cloud"}:
+        from providers.translation.google_cloud import GoogleCloudTranslator
+
+        return GoogleCloudTranslator(
+            api_key=os.getenv("GOOGLE_TRANSLATE_API_KEY", ""),
+            target_language=target_language,
+        )
+    raise ValueError(
+        f"Unsupported TRANSLATION_PROVIDER={provider!r}. Choose 'groq' or 'google'."
+    )
+
+
 async def run(args) -> int:
     load_dotenv()
     deepgram_key = os.getenv("DEEPGRAM_API_KEY")
-    google_key = os.getenv("GOOGLE_TRANSLATE_API_KEY")
-    missing = [
-        name for name, value in (
-            ("DEEPGRAM_API_KEY", deepgram_key),
-            ("GOOGLE_TRANSLATE_API_KEY", google_key),
-        ) if not value
-    ]
-    if missing:
-        print("Missing environment variable(s): " + ", ".join(missing))
-        print("Add them to your local .env file. Never commit .env.")
+    if not deepgram_key:
+        print("Missing DEEPGRAM_API_KEY. Add it to your local .env file.")
         return 2
 
+    try:
+        translator = create_translator(args.target_language)
+    except (ValueError, ImportError) as exc:
+        print(f"Translation configuration error: {exc}")
+        return 2
+
+    provider_name = os.getenv("TRANSLATION_PROVIDER", "groq").strip().lower()
+    model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     devices = list_loopback_devices()
     if not devices:
         print("No desktop monitor sources found. Run: python main.py list-devices")
+        await translator.close()
         return 1
     if not 0 <= args.device_index < len(devices):
         print(f"Invalid device index. Choose 0..{len(devices) - 1}")
+        await translator.close()
         return 1
 
     device = devices[args.device_index]
@@ -71,10 +94,6 @@ async def run(args) -> int:
         endpointing_ms=args.endpointing_ms,
         language_hints=args.language_hint,
     )
-    translator = GoogleCloudTranslator(
-        api_key=google_key,
-        target_language=args.target_language,
-    )
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
 
@@ -89,9 +108,11 @@ async def run(args) -> int:
 
     source_started = False
     print(f"Capturing: {device['name']}")
-    print("Streaming speech to Deepgram; finalized utterances go to Google Translate.")
+    print(f"Translation provider: {provider_name}")
+    if provider_name == "groq":
+        print(f"Groq model: {model_name}")
     print(f"Target language: {args.target_language}")
-    print("This stage prints translated text; it does not generate or play translated audio.")
+    print("Finalized speech is translated to text; no translated audio is generated yet.")
     try:
         source.start()
         source_started = True
@@ -104,7 +125,7 @@ async def run(args) -> int:
             if not utterance:
                 continue
 
-            print(f"\nHINDI / SOURCE ({', '.join(event.languages) or 'language auto-detected'}):")
+            print(f"\nSOURCE ({', '.join(event.languages) or 'language auto-detected'}):")
             print(utterance)
             try:
                 result = await translator.translate(
@@ -116,7 +137,7 @@ async def run(args) -> int:
                 continue
 
             detected = result.detected_source_language or args.source_language or "not reported"
-            print(f"\nENGLISH / TRANSLATED (detected source: {detected}):")
+            print(f"\nTRANSLATED ({args.target_language}; detected source: {detected}):")
             print(result.translated_text)
             print(f"Translation cache: {'hit' if result.cached else 'miss'}")
             print("-" * 72)
@@ -141,16 +162,16 @@ def display_interim(event: TranscriptEvent) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Live desktop speech recognition and text translation"
+        description="Live desktop speech recognition and configurable text translation"
     )
     parser.add_argument("--device-index", type=int, default=0)
     parser.add_argument("--duration", type=float, default=60.0)
     parser.add_argument("--endpointing-ms", type=int, default=400)
-    parser.add_argument("--target-language", default="en")
+    parser.add_argument("--target-language", default=os.getenv("TARGET_LANGUAGE", "en"))
     parser.add_argument(
         "--source-language",
         default=None,
-        help="Optional source language code (e.g. hi). Omit to let Google detect it.",
+        help="Optional source language code (e.g. hi). Omit for provider detection.",
     )
     parser.add_argument(
         "--language-hint",
