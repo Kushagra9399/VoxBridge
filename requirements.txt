@@ -4,3 +4,4 @@ psutil
 python-dotenv
 webrtcvad-wheels
 websockets>=12,<14
+httpx>=0.27,<1
