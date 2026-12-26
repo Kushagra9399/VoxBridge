@@ -112,7 +112,15 @@ async def run(args) -> int:
                 print(f"End-to-end after utterance finalized: {round((time.perf_counter()-captured_at)*1000)} ms")
                 print("-" * 68)
             except Exception as exc:
-                print(f"PIPELINE ERROR: {exc}")
+                import traceback
+                print(f"\nPIPELINE ERROR: {type(exc).__name__}: {exc!r}")
+                traceback.print_exc()
+
+                if player.process is not None:
+                    print("FFplay return code:", player.process.returncode)
+                    if player.process.stderr:
+                        error_output = await player.process.stderr.read()
+                        print("FFplay stderr:", error_output.decode(errors="replace"))
             finally:
                 queue.task_done()
 

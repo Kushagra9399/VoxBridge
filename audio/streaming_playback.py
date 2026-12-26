@@ -14,13 +14,28 @@ class FFplayStreamPlayer:
         if self.process is not None:
             return
         self.process = await asyncio.create_subprocess_exec(
-            "ffplay", "-f", "s16le", "-ar", str(self.sample_rate),
-            "-ac", str(self.channels), "-probesize", "32",
-            "-analyzeduration", "0", "-nodisp", "-loglevel", "error", "-",
+            "ffplay",
+            "-f", "s16le",
+            "-ar", str(self.sample_rate),
+            "-ch_layout", "mono" if self.channels == 1 else "stereo",
+            "-probesize", "32",
+            "-analyzeduration", "0",
+            "-nodisp",
+            "-loglevel", "warning",
+            "-",
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
         )
+
+        await asyncio.sleep(0.15)
+
+        if self.process.returncode is not None:
+            error = await self.process.stderr.read()
+            raise RuntimeError(
+                f"FFplay failed to start (exit {self.process.returncode}): "
+                f"{error.decode(errors='replace')}"
+            )
 
     async def write(self, pcm_chunk: bytes) -> None:
         if not pcm_chunk:
@@ -28,7 +43,12 @@ class FFplayStreamPlayer:
         if self.process is None:
             await self.start()
         if self.process.returncode is not None or self.process.stdin is None:
-            raise RuntimeError("FFplay exited before audio playback completed")
+            error = await self.process.stderr.read()
+            raise RuntimeError(
+                f"FFplay exited (code {self.process.returncode}): "
+                f"{error.decode(errors='replace')}"
+            )
+
         self.process.stdin.write(pcm_chunk)
         await self.process.stdin.drain()
 
