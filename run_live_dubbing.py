@@ -122,14 +122,15 @@ async def run(args) -> int:
                 )
 
                 translation_started = time.perf_counter()
+                source_language = phrase.source_language or args.source_language
                 translated = await translator.translate(
-                    phrase.text, source_language=phrase.source_language
+                    phrase.text, source_language=source_language
                 )
                 translation_ms = round(
                     (time.perf_counter() - translation_started) * 1000
                 )
 
-                print(f"\nSOURCE ({phrase.source_language or 'auto'}): {phrase.text}")
+                print(f"\nSOURCE ({source_language or 'auto'}): {phrase.text}")
                 print(f"TRANSLATED: {translated.translated_text}")
                 print(
                     f"ASR phrase finalization: {asr_finalization_ms} ms "
