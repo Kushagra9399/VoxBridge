@@ -1028,14 +1028,14 @@ Windows WASAPI support
 | Translation | Implemented; local live Hindi-to-English text translation manually verified |
 | Cartesia TTS client | Implemented on `feature/cartesia-tts`; mocked tests added, live API test pending |
 | ElevenLabs TTS client | Retained as an optional provider on `feature/cartesia-tts`; live API test pending |\n| Speaker management / voice mapping | Planned |
-| Voice synthesis | Basic text-to-audio provider implemented; live validation pending |
+| Voice synthesis | Cartesia HTTP MP3 and WebSocket raw-PCM streaming clients implemented; live validation pending |
 | Predictive dubbing | Planned |
-| Live desktop translation | Planned |
+| Live desktop translated-audio playback | Implemented as a Linux prototype on `feature/live-dubbing-playback`; local integration test pending |
 | Playback synchronization | Planned |
 | Desktop UI | Planned |
 | Windows support | Future phase |
 
-The audio foundation, streaming VAD, Deepgram streaming ASR and Groq text translation have been exercised locally; the user has confirmed a live Hindi-to-English translation run. The Cartesia provider client and mocked tests are added on `feature/cartesia-tts`; the authenticated Cartesia API call and generated audio playback still require local validation. TTS output is currently generated as an MP3 file; it is not yet wired into the live translation runner or desktop playback.
+The audio foundation, streaming VAD, Deepgram streaming ASR and Groq text translation have been exercised locally; the user has confirmed a live Hindi-to-English translation run. The Cartesia HTTP provider and WebSocket streaming client are implemented. `run_live_dubbing.py` connects Deepgram ASR, Groq/Google translation, Cartesia streaming TTS, and FFplay raw-PCM playback on Linux. Mocked tests are included; the integrated live run and latency measurements still require local validation.
 
 ---
 
