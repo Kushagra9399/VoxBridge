@@ -1026,11 +1026,11 @@ Windows WASAPI support
 | Live streaming capture test | Added; awaiting local run |
 | Deepgram streaming ASR client | Implemented; unit tests added, live API test pending |
 | Translation | Implemented; local live Hindi-to-English text translation manually verified |
-| Cartesia TTS client | Implemented on `feature/cartesia-tts`; mocked tests added, live API test pending |
-| ElevenLabs TTS client | Retained as an optional provider on `feature/cartesia-tts`; live API test pending |\n| Speaker management / voice mapping | Planned |
+| Cartesia TTS client | HTTP MP3 generation and WebSocket raw-PCM streaming implemented; live HTTP TTS request and integrated playback exercised |
+| ElevenLabs TTS client | Retained as an optional provider; live API test pending |\n| Speaker management / voice mapping | Planned |
 | Voice synthesis | Cartesia HTTP MP3 and WebSocket raw-PCM streaming clients implemented; live validation pending |
 | Predictive dubbing | Planned |
-| Live desktop translated-audio playback | Implemented as a Linux prototype on `feature/live-dubbing-playback`; local integration test pending |
+| Live desktop translated-audio playback | Utterance-based integration manually exercised; phrase-level dispatch added on `feature/incremental-phrase-dubbing`, validation pending |
 | Playback synchronization | Planned |
 | Desktop UI | Planned |
 | Windows support | Future phase |
@@ -1200,3 +1200,32 @@ python -m unittest discover -s tests -p 'test_cartesia_tts.py' -v
 python -m unittest discover -s tests -p 'test_streaming_playback.py' -v
 ```
 
+
+
+---
+
+## Current implementation update — 26 December 2026
+
+The current development branch is `feature/incremental-phrase-dubbing`. For the authoritative implementation ledger, validation checklist, known limitations, and prioritized pending work, see **[`docs/DEVELOPMENT_STATUS.md`](docs/DEVELOPMENT_STATUS.md)**.
+
+### Phrase-level live dubbing (new branch; local validation pending)
+
+The live runner now uses `providers/asr/phrase_assembler.py` to dispatch stable, finalized ASR text at sentence punctuation, a configurable word/character limit, or Deepgram's `speech_final` boundary. Interim hypotheses are not sent to translation or TTS. A bounded FIFO queue and one sequential worker preserve phrase order and prevent overlapping generated speech.
+
+Run:
+
+```bash
+python -m unittest discover -s tests -v
+python run_live_dubbing.py --device-index 1 --duration 60 --language-hint hi
+```
+
+Optional phrase controls:
+
+```bash
+python run_live_dubbing.py --device-index 1 --duration 60 \
+  --language-hint hi --phrase-max-words 24 --phrase-max-chars 180 --queue-size 8
+```
+
+The runner reports approximate phrase-finalization timing, queue wait, translation latency, Cartesia first-chunk latency, first-chunk submission to FFplay, and TTS stream/pipe-write duration. FFplay submission is not an exact measurement of audible onset. Capture-to-finalization and audible playback timing still need more rigorous instrumentation.
+
+**Do not interpret this milestone as sub-second or fully synchronized dubbing.** The phrase assembler reduces avoidable waiting for a complete utterance when punctuation is finalized earlier, but ASR finalization and complete-phrase translation remain in the critical path. Predictive media lookahead, automatic speaker identity mapping, source muting, Windows capture, UI, and production hardening remain pending.
