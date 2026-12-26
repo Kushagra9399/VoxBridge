@@ -1028,7 +1028,7 @@ Windows WASAPI support
 | Translation | Implemented; local live Hindi-to-English text translation manually verified |
 | Cartesia TTS client | HTTP MP3 generation and WebSocket raw-PCM streaming implemented; live HTTP TTS request and integrated playback exercised |
 | ElevenLabs TTS client | Retained as an optional provider; live API test pending |\n| Speaker management / voice mapping | Planned |
-| Voice synthesis | Cartesia HTTP MP3 and WebSocket raw-PCM streaming clients implemented; live validation pending |
+| Voice synthesis | Single configured Cartesia voice used in the live playback prototype; automatic speaker-specific voice resolution is pending |
 | Predictive dubbing | Planned |
 | Live desktop translated-audio playback | Utterance-based integration manually exercised; phrase-level dispatch added on `feature/incremental-phrase-dubbing`, validation pending |
 | Playback synchronization | Planned |
