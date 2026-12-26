@@ -1,7 +1,7 @@
-"""Live desktop speech translation with streamed Cartesia audio playback.
+"""Live desktop phrase-level speech translation with streamed playback.
 
-Pipeline: desktop loopback -> Deepgram streaming ASR -> Groq/Google translation
--> Cartesia WebSocket TTS -> FFplay raw-PCM playback.
+Pipeline: Linux loopback -> Deepgram streaming ASR -> finalized phrase assembly
+-> Groq/Google translation -> Cartesia WebSocket TTS -> FFplay raw PCM.
 """
 from __future__ import annotations
 
@@ -17,11 +17,14 @@ from dotenv import load_dotenv
 
 from audio.linux_capture import LinuxMonitorSource, list_loopback_devices
 from audio.streaming_playback import FFplayStreamPlayer
-from providers.asr.deepgram_stream import DeepgramStreamingASR, TranscriptEvent
+from providers.asr.deepgram_stream import DeepgramStreamingASR
+from providers.asr.phrase_assembler import FinalizedPhrase, PhraseAssembler
 from providers.tts.cartesia_stream import CartesiaStreamingTTS
 
 
-async def captured_audio(source, duration: float, stop: asyncio.Event) -> AsyncIterator[np.ndarray]:
+async def captured_audio(
+    source, duration: float, stop: asyncio.Event
+) -> AsyncIterator[np.ndarray]:
     started = time.monotonic()
     while not stop.is_set() and time.monotonic() - started < duration:
         yield await asyncio.to_thread(source.read)
@@ -73,13 +76,23 @@ async def run(args) -> int:
         return 1
 
     device = devices[args.device_index]
-    source = LinuxMonitorSource(device["id"], sample_rate=16000, channels=1, block_duration_ms=100)
+    source = LinuxMonitorSource(
+        device["id"], sample_rate=16000, channels=1, block_duration_ms=100
+    )
     asr = DeepgramStreamingASR(
-        os.environ["DEEPGRAM_API_KEY"], sample_rate=16000,
-        endpointing_ms=args.endpointing_ms, language_hints=args.language_hint,
+        os.environ["DEEPGRAM_API_KEY"],
+        sample_rate=16000,
+        endpointing_ms=args.endpointing_ms,
+        language_hints=args.language_hint,
     )
     player = FFplayStreamPlayer(sample_rate=args.output_sample_rate)
-    queue: asyncio.Queue[tuple[str, str | None, float] | None] = asyncio.Queue(maxsize=8)
+    assembler = PhraseAssembler(
+        max_words=args.phrase_max_words,
+        max_chars=args.phrase_max_chars,
+    )
+    queue: asyncio.Queue[tuple[FinalizedPhrase, float, float] | None] = (
+        asyncio.Queue(maxsize=args.queue_size)
+    )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -88,34 +101,92 @@ async def run(args) -> int:
         except NotImplementedError:
             pass
 
+    async def enqueue_phrases(phrases: list[FinalizedPhrase], stream_started: float):
+        for phrase in phrases:
+            source_started_at = stream_started + phrase.start_seconds
+            await queue.put((phrase, source_started_at, time.perf_counter()))
+
     async def process_queue():
         while True:
             item = await queue.get()
             if item is None:
                 queue.task_done()
                 return
-            text, source_lang, captured_at = item
+
+            phrase, source_started_at, enqueued_at = item
             try:
-                t0 = time.perf_counter()
-                translated = await translator.translate(text, source_language=source_lang)
-                translation_ms = round((time.perf_counter() - t0) * 1000)
-                print(f"\nSOURCE ({source_lang or 'auto'}): {text}")
+                worker_started_at = time.perf_counter()
+                queue_wait_ms = round((worker_started_at - enqueued_at) * 1000)
+                asr_finalization_ms = round(
+                    (phrase.finalized_at - source_started_at) * 1000
+                )
+
+                translation_started = time.perf_counter()
+                translated = await translator.translate(
+                    phrase.text, source_language=phrase.source_language
+                )
+                translation_ms = round(
+                    (time.perf_counter() - translation_started) * 1000
+                )
+
+                print(f"\nSOURCE ({phrase.source_language or 'auto'}): {phrase.text}")
                 print(f"TRANSLATED: {translated.translated_text}")
-                print(f"Translation: {translation_ms} ms | cache: {'hit' if translated.cached else 'miss'}")
+                print(
+                    f"ASR phrase finalization: {asr_finalization_ms} ms "
+                    "from phrase audio start"
+                )
+                print(
+                    f"Queue wait: {queue_wait_ms} ms | "
+                    f"translation: {translation_ms} ms | "
+                    f"cache: {'hit' if translated.cached else 'miss'}"
+                )
+
                 tts_started = time.perf_counter()
-                first_audio = True
-                async for chunk in tts.stream(translated.translated_text, args.target_language):
-                    if first_audio:
-                        print(f"Cartesia first audio chunk: {round((time.perf_counter()-tts_started)*1000)} ms")
-                        first_audio = False
+                first_chunk_ms: int | None = None
+                first_submit_ms: int | None = None
+                chunks_written = 0
+                async for chunk in tts.stream(
+                    translated.translated_text, args.target_language
+                ):
+                    if not chunk:
+                        continue
+                    if first_chunk_ms is None:
+                        first_chunk_ms = round(
+                            (time.perf_counter() - tts_started) * 1000
+                        )
                     await player.write(chunk)
-                print(f"End-to-end after utterance finalized: {round((time.perf_counter()-captured_at)*1000)} ms")
+                    chunks_written += 1
+                    if first_submit_ms is None:
+                        first_submit_ms = round(
+                            (time.perf_counter() - tts_started) * 1000
+                        )
+
+                tts_and_write_ms = round(
+                    (time.perf_counter() - tts_started) * 1000
+                )
+                if first_chunk_ms is None:
+                    print("Cartesia returned no audio chunks for this phrase.")
+                else:
+                    print(
+                        f"Cartesia first chunk: {first_chunk_ms} ms | "
+                        f"first chunk submitted to FFplay: {first_submit_ms} ms"
+                    )
+                    print(
+                        f"First audio submitted: "
+                        f"{round((time.perf_counter() - source_started_at) * 1000)} ms "
+                        f"from phrase audio start "
+                        f"({round((time.perf_counter() - phrase.finalized_at) * 1000)} ms "
+                        "after ASR finalization)"
+                    )
+                print(
+                    f"TTS stream + pipe writes: {tts_and_write_ms} ms | "
+                    f"chunks: {chunks_written}"
+                )
                 print("-" * 68)
             except Exception as exc:
                 import traceback
                 print(f"\nPIPELINE ERROR: {type(exc).__name__}: {exc!r}")
                 traceback.print_exc()
-
                 if player.process is not None:
                     print("FFplay return code:", player.process.returncode)
                     if player.process.stderr:
@@ -126,24 +197,38 @@ async def run(args) -> int:
 
     worker = asyncio.create_task(process_queue())
     source_started = False
+    stream_started = 0.0
     print(f"Capturing {device['name']} | target={args.target_language}")
-    print("Translated speech will play through the default output. Use headphones to avoid loopback feedback.")
+    print(
+        "Phrase mode: finalized ASR text is split at sentence punctuation or "
+        f"{args.phrase_max_words} words/{args.phrase_max_chars} characters."
+    )
+    print(
+        "Translated speech plays through the default output. Use headphones "
+        "to avoid loopback feedback."
+    )
     try:
         source.start()
         source_started = True
+        stream_started = time.perf_counter()
+
         async for event in asr.stream(captured_audio(source, args.duration, stop)):
             if not event.is_final:
                 if event.text:
                     print(f"\rINTERIM: {event.text[:140]:<140}", end="", flush=True)
                 continue
-            utterance = asr.consume_utterance(event)
-            if not utterance:
-                continue
-            lang = next(iter(event.languages), args.source_language)
-            await queue.put((utterance, lang, time.perf_counter()))
+
+            phrases = assembler.add(event, finalized_at=time.perf_counter())
+            if phrases:
+                await enqueue_phrases(phrases, stream_started)
+
+        await enqueue_phrases(assembler.flush(), stream_started)
         await queue.join()
     except KeyboardInterrupt:
         stop.set()
+        if stream_started:
+            await enqueue_phrases(assembler.flush(), stream_started)
+        await queue.join()
     except Exception as exc:
         print(f"Live dubbing failed: {exc}")
         return 1
@@ -160,7 +245,9 @@ async def run(args) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Live desktop translated speech playback")
+    parser = argparse.ArgumentParser(
+        description="Live desktop phrase-level translated speech playback"
+    )
     parser.add_argument("--device-index", type=int, default=0)
     parser.add_argument("--duration", type=float, default=120)
     parser.add_argument("--endpointing-ms", type=int, default=400)
@@ -168,9 +255,21 @@ def main() -> int:
     parser.add_argument("--source-language", default=None)
     parser.add_argument("--language-hint", action="append", default=[])
     parser.add_argument("--output-sample-rate", type=int, default=24000)
+    parser.add_argument("--phrase-max-words", type=int, default=24)
+    parser.add_argument("--phrase-max-chars", type=int, default=180)
+    parser.add_argument("--queue-size", type=int, default=8)
     args = parser.parse_args()
-    if args.duration <= 0 or args.endpointing_ms < 0:
-        parser.error("duration must be positive and endpointing must be non-negative")
+    if (
+        args.duration <= 0
+        or args.endpointing_ms < 0
+        or args.phrase_max_words < 1
+        or args.phrase_max_chars < 1
+        or args.queue_size < 1
+    ):
+        parser.error(
+            "duration must be positive; endpointing non-negative; "
+            "phrase limits and queue size must be positive"
+        )
     return asyncio.run(run(args))
 
 
