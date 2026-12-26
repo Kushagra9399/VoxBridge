@@ -1158,38 +1158,45 @@ The initial provider uses the ElevenLabs `POST /v1/text-to-speech/{voice_id}` en
 **Important:** This milestone uses one manually configured voice ID. It does not clone the source speaker automatically. Voice cloning/enrollment must use a voice the user owns or is authorized to use. The later speaker-management phase will map recognized speaker IDs to approved voice IDs.
 
 
-### Cartesia TTS smoke test (current branch)
+### Phase 5 — Live translated audio playback (Linux prototype)
 
-The current TTS test provider is Cartesia Sonic. This integration calls `POST https://api.cartesia.ai/tts/bytes` and saves the returned MP3 bytes locally. It is a standalone provider test; it is not yet connected to the live ASR/translation runner or desktop playback.
+This phase connects the existing streaming Deepgram ASR and translation providers to Cartesia WebSocket TTS and FFplay raw-PCM playback.
 
-Add these values to your local `.env` (never commit API keys):
+Configure the following values in your local `.env`:
 
 ```env
-CARTESIA_API_KEY=your_cartesia_api_key
-CARTESIA_VOICE_ID=your_cartesia_voice_id
+DEEPGRAM_API_KEY=...
+TRANSLATION_PROVIDER=groq
+GROQ_API_KEY=...
+GROQ_MODEL=openai/gpt-oss-120b
+TARGET_LANGUAGE=en
+CARTESIA_API_KEY=...
+CARTESIA_VOICE_ID=...
 CARTESIA_MODEL=sonic-3.6
-CARTESIA_LANGUAGE=en
-CARTESIA_SAMPLE_RATE=44100
-CARTESIA_BIT_RATE=128000
 ```
 
-Create an API key in the [Cartesia playground](https://play.cartesia.ai/keys). Choose a voice in the voice library/playground and copy its voice ID. Use a voice available to your account.
+Run the live pipeline:
 
-Run mocked tests (no API key or credits consumed):
+```bash
+python run_live_dubbing.py --device-index 0 --duration 120 --language-hint hi
+```
+
+The prototype captures Linux desktop loopback audio, streams it to Deepgram, waits for a finalized utterance, translates that utterance, streams Cartesia PCM chunks over a persistent WebSocket, and writes chunks to FFplay as they arrive. It prints translation time, time to first Cartesia chunk, and elapsed time after utterance finalization.
+
+Install FFmpeg/FFplay on Linux before running. Use headphones during testing: translated output may otherwise be captured again by the desktop loopback source and create feedback.
+
+**Latency note:** This is an end-to-end playback milestone, not yet sub-second live dubbing. The current ASR path waits for Deepgram's utterance-final event and the translation provider returns a complete translated phrase before TTS begins. Cartesia's WebSocket streams audio chunks, which removes the need to wait for a complete MP3 download, but it cannot remove the upstream speech-finalization and translation delays. Predictive lookahead for prerecorded media is a separate later mode.
+
+Cartesia's WebSocket API supports real-time audio chunk delivery and text continuations; see the [WebSocket API](https://docs.cartesia.ai/2024-11-13/api-reference/tts/websocket) and [realtime quickstart](https://docs.cartesia.ai/get-started/realtime-text-to-speech-quickstart).
+
+### Cartesia TTS smoke test
+
+The standalone `run_cartesia_tts_test.py` command remains available to save an MP3 for provider validation. The live pipeline above uses raw PCM WebSocket chunks instead of MP3 file generation.
+
+Run mocked Cartesia provider tests:
 
 ```bash
 python -m unittest discover -s tests -p 'test_cartesia_tts.py' -v
+python -m unittest discover -s tests -p 'test_streaming_playback.py' -v
 ```
 
-Generate and play a test clip:
-
-```bash
-python run_cartesia_tts_test.py --text "Hello. This is a VoxBridge speech synthesis test."
-ffplay -autoexit recordings/cartesia_tts_test.mp3
-```
-
-Override the speech language with `--language`, for example `--language hi`, if the selected model and voice support it.
-
-The Cartesia provider returns the shared `GeneratedSpeech` result shape (audio bytes, content type, voice ID, model ID and generation latency). ElevenLabs remains available as an optional provider. This milestone does not yet implement speaker diarization, speaker-to-voice mapping, voice cloning, streaming playback, audio mixing or synchronization.
-
-See the [Cartesia TTS API documentation](https://docs.cartesia.ai/).
