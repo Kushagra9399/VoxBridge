@@ -1181,11 +1181,11 @@ Run the live pipeline:
 python run_live_dubbing.py --device-index 0 --duration 120 --language-hint hi
 ```
 
-The prototype captures Linux desktop loopback audio, streams it to Deepgram, waits for a finalized utterance, translates that utterance, streams Cartesia PCM chunks over a persistent WebSocket, and writes chunks to FFplay as they arrive. It prints translation time, time to first Cartesia chunk, and elapsed time after utterance finalization.
+The original utterance-based prototype captured Linux desktop loopback audio, streamed it to Deepgram, waited for an utterance-final event, translated the utterance, streamed Cartesia PCM chunks over a persistent WebSocket, and wrote chunks to FFplay. The current phrase-level runner is documented in the implementation update below and in `docs/DEVELOPMENT_STATUS.md`.
 
 Install FFmpeg/FFplay on Linux before running. Use headphones during testing: translated output may otherwise be captured again by the desktop loopback source and create feedback.
 
-**Latency note:** This is an end-to-end playback milestone, not yet sub-second live dubbing. The current ASR path waits for Deepgram's utterance-final event and the translation provider returns a complete translated phrase before TTS begins. Cartesia's WebSocket streams audio chunks, which removes the need to wait for a complete MP3 download, but it cannot remove the upstream speech-finalization and translation delays. Predictive lookahead for prerecorded media is a separate later mode.
+**Latency note:** This milestone is not yet sub-second live dubbing. The earlier utterance-based implementation waited for Deepgram's utterance-final event. The newer phrase-level implementation can dispatch finalized sentences earlier when Deepgram emits punctuation in finalized chunks, but it still waits for stable ASR text and a complete translated phrase before TTS begins. Cartesia streams audio chunks, but it cannot remove upstream speech-finalization and translation delays. Predictive lookahead for prerecorded media is a separate mode.
 
 Cartesia's WebSocket API supports real-time audio chunk delivery and text continuations; see the [WebSocket API](https://docs.cartesia.ai/2024-11-13/api-reference/tts/websocket) and [realtime quickstart](https://docs.cartesia.ai/get-started/realtime-text-to-speech-quickstart).
 
